@@ -1,0 +1,48 @@
+# ---- Reference material (never commit) ----
+_reference/
+
+# ---- Secrets ----
+.env
+.env.*
+!.env.example
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ---- Node / frontend ----
+node_modules/
+dist/
+.vite/
+
+# ---- Local databases, run artefacts, generated data ----
+*.db
+*.sqlite
+*.sqlite3
+backend/var/
+data/raw/
+data/generated/
+reports/out/
+
+# ---- Model weights / large binaries ----
+*.pkl
+*.joblib
+*.pt
+*.onnx
+*.h5
+*.parquet
+
+# ---- OS / editor ----
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log
