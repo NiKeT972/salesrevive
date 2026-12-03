@@ -52,7 +52,8 @@ salesrevive/
 |---|---|---|
 | One-command start | `run.bat` | `./run.sh` |
 | Activate venv | `backend\.venv\Scripts\activate` | `source backend/.venv/bin/activate` |
-| Generate data | `python data\generate.py` | `python data/generate.py` |
+| Generate data (CSV) | `python data\generate.py` | `python data/generate.py` |
+| Rebuild DB | `cd backend && python -m app.db.seed --reset` | same |
 | Tests | `cd backend && python -m pytest -q` | `cd backend && python -m pytest -q` |
 | Backend only | `cd backend && python -m uvicorn app.main:app --reload` | same |
 | Frontend dev | `cd frontend && npm install && npm run dev` | same |
@@ -72,7 +73,7 @@ salesrevive/
 
 ## Progress
 - [x] Phase 0 — `.gitignore` first commit, reference notes, CLAUDE.md, `.env.example`, phase plan
-- [ ] Phase 1 — repo skeleton, run scripts, data generator + data README, data-shape tests
+- [x] Phase 1 — repo skeleton, run scripts, data generator + data README, data-shape tests
 - [ ] Phase 2 — Agent 1 (Sales Intelligence) + evaluation script
 - [ ] Phase 3 — Agent 2 (Engagement): eligibility, guardrails, `interrupt()` approval (API + pytest)
 - [ ] Phase 4 — Agent 3 (Escalation) + case tracking + per-manager Excel/PDF reports
@@ -82,6 +83,13 @@ salesrevive/
 - [ ] Phase 8 — README, Mermaid diagram, eval table, Dockerfile, Vercel + HF Spaces deploy, resume bullets
 
 ### Notes for the next session
+- Data window 2024-10-01 → 2026-09-30; default as-of 2026-09-30 (end of monsoon: seasonal-dip trap is live).
+- `data/sales_sim.py` is the reusable sales engine (Phase 5 forward simulation should call `simulate_orders`
+  with `DealerProfile.from_json` from `hidden_dealer_profiles` and an `extra_mult` uplift array).
+- Hidden tables (`hidden_ground_truth`, `hidden_dealer_profiles`) are for eval/simulation only — agents must not query them.
+- `.env` lives in the repo root; settings in `backend/app/config.py`. DB: `backend/var/salesrevive.db`.
+- Tests use a temp SQLite DB (see `backend/tests/conftest.py`); the full suite takes ~25 s.
+- Packages are pinned to versions that support BOTH Python 3.11 and 3.12 (numpy held at 2.4.6).
 - Development happens on `main` of `NiKeT972/salesrevive` (the user asked for this).
 - Groq defaults chosen Dec 2026 from Groq's production model list: main `openai/gpt-oss-120b`,
   fast `llama-3.1-8b-instant`. Re-check https://console.groq.com/docs/models if a call fails.
