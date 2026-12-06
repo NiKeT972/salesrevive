@@ -1,7 +1,7 @@
 # SalesRevive
 
 > Multi-agent (LangGraph) dealer sales recovery for **Aqualine Industries**, a *fictional* building-products
-> manufacturer. All data is synthetic. **Work in progress** — see the Progress list in `CLAUDE.md`.
+> manufacturer. All data is synthetic. **Work in progress.**
 
 ## Run it (no API keys needed)
 
