@@ -8,6 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND_DIR.parent
@@ -26,6 +27,8 @@ class Settings(BaseSettings):
 
     # database
     database_url: str = ""
+    postgres_url: str = ""
+    vercel: bool = False
 
     # LLM
     groq_api_key: str = ""
@@ -63,8 +66,15 @@ class Settings(BaseSettings):
     @property
     def db_url(self) -> str:
         """SQLAlchemy URL: DATABASE_URL if set, else a local SQLite file."""
-        if self.database_url:
-            return self.database_url
+        configured = self.database_url or self.postgres_url
+        if configured:
+            parsed = make_url(configured)
+            if parsed.drivername in {"postgres", "postgresql"}:
+                return parsed.set(drivername="postgresql+psycopg").render_as_string(hide_password=False)
+            if not self.vercel or parsed.drivername == "postgresql+psycopg":
+                return configured
+        if self.vercel:
+            raise RuntimeError("Set DATABASE_URL to a persistent Postgres database for Vercel.")
         VAR_DIR.mkdir(parents=True, exist_ok=True)
         return f"sqlite:///{(VAR_DIR / 'salesrevive.db').as_posix()}"
 
@@ -82,7 +92,7 @@ class Settings(BaseSettings):
             "app_mode": self.app_mode,
             "llm": {"enabled": self.llm_enabled, "main_model": self.groq_model_main,
                     "fast_model": self.groq_model_fast},
-            "database": "postgres" if self.database_url.startswith("postgres") else "sqlite",
+            "database": "postgres" if (self.database_url or self.postgres_url).startswith("postgres") else "sqlite",
             "email_real": self.email_enabled and self.app_mode == "live",
             "whatsapp_real": self.whatsapp_enabled and self.app_mode == "live",
             "tracing": bool(self.langsmith_api_key) and self.langsmith_tracing,

@@ -35,6 +35,16 @@ is shown as null. Cause labels are hypotheses based on observed sales, ordering 
 Cases and outbox entries persist in the configured database. Reviewer names represent demo users.
 All captured email and WhatsApp messages stay in the simulated outbox.
 
+## Deploy on Vercel
+
+Import the repository at its root using the FastAPI framework preset. Connect a Vercel Marketplace
+Postgres database to the deployment environment, with its connection string in `DATABASE_URL`
+or `POSTGRES_URL`. Use a dedicated database for the synthetic demo. The app creates its tables
+and seeds them on the first startup, and stores subsequent cases and outbox entries there.
+
+Open `/docs` on the deployment for the interactive app, `/api/health` for the health check and
+`/api/summary` to confirm that the seed loaded. Keep `APP_MODE=demo` for hosted outreach.
+
 ## Tests
 
 ```bash
