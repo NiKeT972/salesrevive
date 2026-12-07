@@ -52,6 +52,9 @@ def test_hidden_tables_not_exposed(client):
     assert not any("hidden" in p or "ground" in p or "truth" in p for p in paths)
 
 
-def test_placeholder_page(client):
+def test_dashboard_and_assets(client):
     r = client.get("/")
-    assert r.status_code == 200 and "SalesRevive" in r.text
+    assert r.status_code == 200
+    assert "Dealer recovery" in r.text and "Simulated outbox" in r.text
+    assert client.get("/dashboard-assets/dashboard.css").headers["content-type"].startswith("text/css")
+    assert client.get("/dashboard-assets/dashboard.js").status_code == 200

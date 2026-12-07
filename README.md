@@ -14,8 +14,12 @@ copies `.env.example` to `.env` (demo mode), builds the synthetic database and o
 
 ## Dealer recovery demo
 
-Start the app with the run script and open [Interactive API docs](http://localhost:8000/docs).
-Expand **dealer recovery** and use **Try it out**. The default snapshot is September 30, 2026 (seed 42).
+Start the app with the run script and open the [dealer dashboard](http://localhost:8000/).
+Use **Overview** to run analysis or inspect a dealer by ID. Open a recovery case to review the
+outreach draft, then use **Cases** and **Simulated outbox** to track follow-up and queued messages.
+
+To try the same workflow directly, open the [interactive API docs](http://localhost:8000/docs),
+expand **dealer recovery**, and use **Try it out**. The default snapshot is September 30, 2026 (seed 42).
 
 1. Run `GET /api/recovery/detections` to see flagged dealers ranked by seasonal revenue shortfall.
    `D0027` is down 63.7% against its matched window, a shortfall of ₹4,804,514. Use the `dealer_id`
@@ -42,7 +46,7 @@ Postgres database to the deployment environment, with its connection string in `
 or `POSTGRES_URL`. Use a dedicated database for the synthetic demo. The app creates its tables
 and seeds them on the first startup, and stores subsequent cases and outbox entries there.
 
-Open `/docs` on the deployment for the interactive app, `/api/health` for the health check and
+Open `/` on the deployment for the dashboard, `/docs` for the API reference, `/api/health` for the health check and
 `/api/summary` to confirm that the seed loaded. Keep `APP_MODE=demo` for hosted outreach.
 
 ## Tests

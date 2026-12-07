@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Sales recovery for Aqualine Industries. A synthetic dealer operations demo.">
+  <title>SalesRevive | Dealer recovery</title>
+  <link rel="stylesheet" href="/dashboard-assets/dashboard.css">
+  <script src="/dashboard-assets/dashboard.js" type="module"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="#overview"><span class="brand-mark" aria-hidden="true">S</span><span>SalesRevive<small>Aqualine Industries</small></span></a>
+      <nav aria-label="Workspace">
+        <a href="#overview" data-view="overview" aria-current="page">Overview</a>
+        <a href="#cases" data-view="cases">Cases <span id="nav-count"></span></a>
+        <a href="#outbox" data-view="outbox">Simulated outbox</a>
+      </nav>
+      <div class="sidebar-bottom"><a href="/docs">API reference ↗</a><p>Synthetic demo</p></div>
+    </aside>
+    <main id="main" tabindex="-1">
+      <header class="top"><div><p class="section-name" id="section-name">Sales operations</p><h1 id="title">Dealer recovery</h1></div>
+        <form id="snapshot-form"><label for="snapshot">Analysis date</label><input id="snapshot" type="date" required><button class="primary" type="submit">Run analysis</button></form>
+      </header>
+      <div id="notice" role="status" aria-live="polite"></div>
+      <div id="content"><p class="loading">Loading the dealer portfolio…</p></div>
+    </main>
+  </div>
+  <dialog id="detail" aria-labelledby="detail-title"><div id="detail-content"></div></dialog>
+</body>
+</html>

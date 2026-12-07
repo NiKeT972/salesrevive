@@ -3,7 +3,7 @@
   "framework": "fastapi",
   "functions": {
     "app.py": {
-      "includeFiles": "data/*.py"
+      "includeFiles": "{data/*.py,frontend/*}"
     }
   }
 }
