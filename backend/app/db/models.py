@@ -5,9 +5,10 @@ never query them; only the evaluation scripts and the forward simulation may.
 """
 from __future__ import annotations
 
+from datetime import date
 from typing import Optional
 
-from sqlalchemy import Boolean, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import JSON, Boolean, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -122,6 +123,41 @@ class HiddenDealerProfile(Base):
     dealer_id: Mapped[str] = mapped_column(ForeignKey("dealers.dealer_id"), primary_key=True)
     responsiveness: Mapped[float] = mapped_column(Float)
     profile_json: Mapped[str] = mapped_column(Text)
+
+
+class RecoveryCase(Base):
+    """Durable workflow state for one dealer and analysis snapshot."""
+    __tablename__ = "recovery_cases"
+
+    case_id: Mapped[str] = mapped_column(String(48), primary_key=True)
+    dealer_id: Mapped[str] = mapped_column(ForeignKey("dealers.dealer_id"), index=True)
+    opened_on: Mapped[date]
+    clock_on: Mapped[date]
+    followup_due_on: Mapped[date]
+    next_escalation_on: Mapped[date | None]
+    owner_id: Mapped[str] = mapped_column(ForeignKey("sales_hierarchy.employee_id"))
+    status: Mapped[str] = mapped_column(String(16))
+    review_status: Mapped[str] = mapped_column(String(16))
+    detection: Mapped[dict] = mapped_column(JSON)
+    review: Mapped[dict] = mapped_column(JSON)
+    history: Mapped[list[dict]] = mapped_column(JSON)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    __mapper_args__ = {"version_id_col": version}
+
+
+class RecoveryOutboxMessage(Base):
+    """Captured synthetic outreach. Inserting a row is the only delivery action."""
+    __tablename__ = "recovery_outbox"
+
+    case_id: Mapped[str] = mapped_column(ForeignKey("recovery_cases.case_id"), primary_key=True)
+    channel: Mapped[str] = mapped_column(String(12), primary_key=True)
+    recipient: Mapped[str] = mapped_column(String(160))
+    template_id: Mapped[str] = mapped_column(String(32))
+    subject: Mapped[str | None] = mapped_column(String(160))
+    body: Mapped[str] = mapped_column(Text)
+    queued_on: Mapped[date]
+    approved_by: Mapped[str] = mapped_column(String(80))
 
 
 # generator table name -> ORM table name, in foreign-key-safe load order
