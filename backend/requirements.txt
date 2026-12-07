@@ -1,5 +1,5 @@
 # SalesRevive backend — Python 3.11 or 3.12. Versions pinned for reproducible installs.
--r requirements-runtime.txt
+-r ../requirements.txt
 
 # Local server and tools
 uvicorn[standard]==0.55.0

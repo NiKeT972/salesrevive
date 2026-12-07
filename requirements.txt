@@ -1,1 +1,10 @@
--r backend/requirements-runtime.txt
+# Runtime shared by local installs and the Vercel Function.
+fastapi==0.165.0
+pydantic==2.14.4
+pydantic-settings==2.16.3
+python-dotenv==1.2.4
+langgraph==1.2.25
+SQLAlchemy==2.1.9
+psycopg[binary]==3.3.9
+numpy==2.4.6
+pandas==3.1.2
