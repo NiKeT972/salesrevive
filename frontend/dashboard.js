@@ -14,7 +14,11 @@ const labels = {
   email: "Email", whatsapp: "WhatsApp", tanks: "Water tanks", upvc_pipes: "uPVC pipes",
   cpvc_pipes: "CPVC pipes", fittings: "Fittings", solvents: "Solvents",
 };
-const state = {view: "overview", date: "", summary: null, detections: [], cases: [], outbox: [], employees: new Map(), ready: false};
+const PAGE_SIZE = 12;
+const state = {
+  view: "overview", date: "", summary: null, detections: [], cases: [], outbox: [],
+  employees: new Map(), dealerLimit: PAGE_SIZE, caseFilter: "all", ready: false,
+};
 const views = {overview: "Dealer recovery", cases: "Recovery cases", outbox: "Simulated outbox"};
 
 const escape = (value) => String(value ?? "").replace(/[&<>"']/g, (symbol) =>
@@ -24,7 +28,7 @@ const money = (value) => value == null ? "—" : inr.format(value);
 const dateText = (value) => value ? day.format(new Date(value)) : "—";
 const dateMonth = (value) => month.format(new Date(value + "-01"));
 const percentage = (value) => value == null ? "—" : (value > 0 ? "+" : "") + value.toFixed(1) + "%";
-const pill = (value) => '<span class="pill">' + label(value) + "</span>";
+const pill = (value) => '<span class="pill" data-status="' + escape(value) + '">' + label(value) + "</span>";
 const employee = (id) => {
   const person = state.employees.get(id);
   return person ? escape(person.name) + ' <span class="cell-detail">' + escape(person.title) + '</span>' : escape(id);
@@ -48,8 +52,9 @@ function tell(message = "", error = false) {
   byId("notice").dataset.error = error;
 }
 
-function metric(title, value, detailText) {
-  return '<dl class="metric"><dt>' + title + '</dt><dd>' + value + '</dd><dt><small>' + detailText + "</small></dt></dl>";
+function metric(title, value, detailText, tone = "primary") {
+  return '<dl class="metric" data-tone="' + tone + '"><dt>' + title + '</dt><dd>' + value +
+    '<small>' + detailText + "</small></dd></dl>";
 }
 
 function empty(text) {
@@ -74,7 +79,7 @@ function chart() {
   return '<div class="chart" role="img" aria-label="' + escape(caption) + '">' +
     data.map((entry) => '<div title="' + escape(dateMonth(entry.month) + " · " + money(entry.revenue)) +
       '" style="height:' + (peak === 0 ? 0 : entry.revenue / peak * 100).toFixed(2) + '%"></div>').join("") +
-    '</div><p class="chart-meta"><span>' + dateMonth(data[0].month) + '</span><span>' +
+    '</div><p class="chart-meta"><span>' + dateMonth(data[0].month) + '</span><span class="chart-current">' +
     dateMonth(data.at(-1).month) + " · " + money(data.at(-1).revenue) + "</span></p>";
 }
 
@@ -84,12 +89,12 @@ function renderOverview() {
   byId("nav-count").textContent = reviews ? String(reviews) : "";
   content.innerHTML = '<div class="kpis">' +
     metric("Dealers at risk", state.detections.length, "of " + state.summary.counts.dealers + " in the portfolio") +
-    metric("Seasonal revenue shortfall", money(risk), "Across flagged dealers") +
-    metric("Drafts awaiting review", reviews, "Across open cases") +
+    metric("Seasonal revenue shortfall", money(risk), "Across flagged dealers", "loss") +
+    metric("Drafts awaiting review", reviews, "Across open cases", "review") +
     '</div><section class="panel"><div class="panel-head"><div><h2>Monthly invoice sales</h2>' +
     '<p>Up to 12 completed months through the analysis date</p></div></div>' + chart() + '</section>' +
     '<section class="panel"><div class="panel-head"><div><h2>Dealers at risk</h2><p>Ranked by the sales gap against the same dates last year.</p></div>' +
-    '<form id="dealer-lookup" class="controls"><label>Filter or look up a dealer<input name="query" id="dealer-query" type="search" placeholder="Name or ID, e.g. D0171" maxlength="90"></label><button>Inspect ID</button></form>' +
+    '<form id="dealer-lookup" class="controls"><label>Find a dealer<input name="query" id="dealer-query" type="search" placeholder="Name or ID, e.g. D0171" maxlength="90"></label><button>Inspect ID</button></form>' +
     '</div><div id="dealer-results"></div></section>';
   renderDealerRows();
 }
@@ -97,24 +102,36 @@ function renderOverview() {
 function renderDealerRows(query = "") {
   const filtered = state.detections.filter((item) =>
     (item.dealer_id + " " + item.dealer_name).toLowerCase().includes(query.trim().toLowerCase()));
+  const shown = filtered.slice(0, state.dealerLimit);
   byId("dealer-results").innerHTML = filtered.length ?
-    table(["Dealer", "Seasonal change", "Revenue shortfall", "Likely cause"], filtered.map((item) =>
+    table(["Dealer", "Seasonal change", "Revenue shortfall", "Likely cause"], shown.map((item) =>
       '<tr><td><button type="button" class="row-link" data-dealer="' + escape(item.dealer_id) + '">' +
       escape(item.dealer_name) + '</button><span class="cell-detail">' + escape(item.dealer_id) + ' · ' + escape(item.tier) +
       '</span></td><td>' + percentage(item.recent.seasonal_change_pct) + '</td><td class="loss">' +
-      money(item.revenue_shortfall) + '</td><td>' + label(item.hypothesis) + "</td></tr>")) :
+      money(item.revenue_shortfall) + '</td><td>' + pill(item.hypothesis) + "</td></tr>")) +
+    '<div class="table-footer"><span aria-live="polite">Showing ' + shown.length + ' of ' + filtered.length +
+    ' dealers</span>' + (shown.length < filtered.length ? '<button type="button" id="more-dealers">Show more dealers</button>' : '') +
+    '</div>' :
     empty("No flagged dealers match. You can inspect any dealer by ID.");
 }
 
 function renderCases() {
+  const filters = {"all": "All cases", "pending": "Awaiting approval", "escalated": "Escalated", "recovered": "Recovered"};
+  const pending = (item) => item.review_status === "pending" && item.status !== "recovered";
+  const cases = state.cases.filter((item) => state.caseFilter === "all" ||
+    (state.caseFilter === "pending" ? pending(item) : item.status === state.caseFilter));
   content.innerHTML = '<section class="panel"><div class="panel-head"><div><h2>Case queue</h2>' +
-    '<p>Review draft outreach, check ownership, and record follow-up outcomes.</p></div></div>' +
-    (state.cases.length ? table(["Dealer", "Owner", "Case status", "Draft review", "Follow-up"], state.cases.map((item) =>
+    '<p>Review draft outreach, check ownership, and record follow-up outcomes.</p></div>' +
+    '<label class="case-filter">Filter cases<select id="case-filter">' + Object.entries(filters).map(([value, text]) =>
+      '<option value="' + value + '">' + text + '</option>').join("") + '</select></label></div><div id="case-results">' +
+    (cases.length ? table(["Dealer", "Owner", "Case status", "Draft review", "Follow-up"], cases.map((item) =>
       '<tr><td><button class="row-link" data-case="' + escape(item.case_id) + '">' + escape(item.detection.dealer_name) +
       '</button><span class="cell-detail">' + escape(item.dealer_id) + ' · ' + dateText(item.opened_on) +
       '</span></td><td>' + employee(item.owner_id) + '</td><td>' + pill(item.status) + '</td><td>' +
-      label(item.review_status) + '</td><td>' + dateText(item.followup_due_on) + '</td></tr>')) :
-      empty("No cases yet. Open a flagged dealer from Overview to prepare a draft.")) + "</section>";
+      pill(item.review_status) + '</td><td>' + dateText(item.followup_due_on) + '</td></tr>')) :
+      empty(state.cases.length ? "No cases match this filter." :
+        "No cases yet. Open a flagged dealer from Overview to prepare a draft.")) + "</div></section>";
+  byId("case-filter").value = state.caseFilter;
 }
 
 function renderOutbox() {
@@ -235,7 +252,8 @@ async function changeView() {
 }
 
 async function loadDetection(id, date = state.date) {
-  const query = new URLSearchParams({as_of: date});
+  const query = new URLSearchParams();
+  if (date) query.set("as_of", date);
   if (id) query.set("dealer_id", id);
   const rows = await api("/api/recovery/detections?" + query);
   if (!id) state.detections = rows;
@@ -265,14 +283,25 @@ byId("snapshot-form").addEventListener("submit", (event) => {
   if (!state.ready) return;
   buttonAction(event.submitter, async () => {
     const date = byId("snapshot").value;
+    tell("Analyzing dealer sales…");
     await loadDetection(null, date);
     state.date = date;
+    state.dealerLimit = PAGE_SIZE;
     render();
     tell("Analysis updated for " + dateText(date) + ".");
   });
 });
 content.addEventListener("input", (event) => {
-  if (event.target.id === "dealer-query") renderDealerRows(event.target.value);
+  if (event.target.id === "dealer-query") {
+    state.dealerLimit = PAGE_SIZE;
+    renderDealerRows(event.target.value);
+  }
+});
+content.addEventListener("change", (event) => {
+  if (event.target.id !== "case-filter") return;
+  state.caseFilter = event.target.value;
+  renderCases();
+  byId("case-filter").focus();
 });
 content.addEventListener("submit", (event) => {
   if (event.target.id !== "dealer-lookup") return;
@@ -289,6 +318,12 @@ content.addEventListener("click", (event) => {
   const button = event.target.closest("button");
   if (!button) return;
   tell();
+  if (button.id === "more-dealers") {
+    const firstNew = state.dealerLimit;
+    state.dealerLimit += PAGE_SIZE;
+    renderDealerRows(byId("dealer-query").value);
+    document.querySelectorAll("#dealer-results [data-dealer]")[firstNew]?.focus();
+  }
   if (button.dataset.dealer) inspectDealer(button.dataset.dealer, button);
   if (button.dataset.case) buttonAction(button, async () => caseDetail(await api("/api/recovery/cases/" + encodeURIComponent(button.dataset.case))));
   if (button.dataset.message !== undefined) {
@@ -332,15 +367,16 @@ detail.addEventListener("submit", (event) => {
 
 async function start() {
   try {
-    const [summary, hierarchy] = await Promise.all([api("/api/summary"), api("/api/hierarchy"), refreshCases()]);
+    const [summary, hierarchy, , detections] = await Promise.all([
+      api("/api/summary"), api("/api/hierarchy"), refreshCases(), loadDetection(),
+    ]);
     state.summary = summary;
     state.employees = new Map(hierarchy.map((person) => [person.employee_id, person]));
-    state.date = summary.data_window.last;
+    state.date = detections[0]?.as_of ?? summary.data_window.last;
     const snapshot = byId("snapshot");
     snapshot.value = state.date;
     snapshot.min = summary.data_window.first;
     snapshot.max = state.date;
-    await loadDetection();
     state.ready = true;
     await changeView();
   } catch (error) {

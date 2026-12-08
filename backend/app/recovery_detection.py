@@ -9,7 +9,7 @@ from statistics import median
 from typing import Literal
 
 from pydantic import BaseModel
-from sqlalchemy import or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
 from .db.models import Dealer, InvoiceLine, Payment, Target
@@ -97,11 +97,14 @@ class SalesWindow:
     skus: dict[str, float] = field(default_factory=lambda: defaultdict(float))
     total: float = 0
 
-    def add(self, invoice: str, category: str, sku: str, amount: float) -> None:
+    def add_order(self, invoice: str, amount: float) -> None:
         self.orders[invoice] += amount
-        self.categories[category] += amount
-        self.skus[sku] += amount
         self.total += amount
+
+    def add_product(self, category: str, sku: str, amount: float | None) -> None:
+        if amount is not None:
+            self.categories[category] += amount
+            self.skus[sku] += amount
 
 
 def prorated_target(months: dict[str, float], start: date, end: date) -> float | None:
@@ -120,9 +123,14 @@ def prorated_target(months: dict[str, float], start: date, end: date) -> float |
 
 def product_changes(actual: dict[str, float], seasonal: dict[str, float]) -> list[ProductChange]:
     keys = actual.keys() | seasonal.keys()
+    changes = []
+    for key in keys:
+        actual_amount = round(actual.get(key, 0), 2)
+        seasonal_amount = round(seasonal.get(key, 0), 2)
+        changes.append(ProductChange(key=key, actual=actual_amount, seasonal=seasonal_amount,
+                                     change_pct=change(actual_amount, seasonal_amount)))
     return sorted(
-        [ProductChange(key=key, actual=round(actual.get(key, 0), 2), seasonal=round(seasonal.get(key, 0), 2),
-                       change_pct=change(actual.get(key, 0), seasonal.get(key))) for key in keys],
+        changes,
         key=lambda item: (-(item.seasonal - item.actual), item.key),
     )
 
@@ -167,27 +175,40 @@ def detect(session: Session, as_of: date, dealer_id: str | None = None) -> list[
     periods["previous"] = (previous_start, recent_start - DAY)
 
     dealers = select(Dealer)
-    invoices = select(InvoiceLine.dealer_id, InvoiceLine.invoice_date, InvoiceLine.invoice_id,
-                      InvoiceLine.category, InvoiceLine.sku, InvoiceLine.amount).where(
-        InvoiceLine.invoice_date <= as_of.isoformat())
+    # Group sales in the database so only order totals and the product evidence reach the app.
+    orders = select(InvoiceLine.dealer_id, InvoiceLine.invoice_date, InvoiceLine.invoice_id,
+                    func.sum(InvoiceLine.amount)).where(
+        InvoiceLine.invoice_date <= as_of.isoformat()
+    ).group_by(InvoiceLine.dealer_id, InvoiceLine.invoice_date, InvoiceLine.invoice_id)
+    in_recent = InvoiceLine.invoice_date.between(recent_start.isoformat(), as_of.isoformat())
+    in_season = InvoiceLine.invoice_date.between(last_year(recent_start).isoformat(), last_year(as_of).isoformat())
+    products = select(
+        InvoiceLine.dealer_id, InvoiceLine.category, InvoiceLine.sku,
+        func.sum(case((in_recent, InvoiceLine.amount))),
+        func.sum(case((in_season, InvoiceLine.amount))),
+    ).where(or_(in_recent, in_season)).group_by(InvoiceLine.dealer_id, InvoiceLine.category, InvoiceLine.sku)
     targets = select(Target.dealer_id, Target.month, Target.target_amount)
     overdue = select(Payment.dealer_id, Payment.due_date, Payment.billed_amount).where(
         Payment.due_date < as_of.isoformat(),
         or_(Payment.paid_on.is_(None), Payment.paid_on > as_of.isoformat()))
     if dealer_id is not None:
         dealers = dealers.where(Dealer.dealer_id == dealer_id)
-        invoices = invoices.where(InvoiceLine.dealer_id == dealer_id)
+        orders = orders.where(InvoiceLine.dealer_id == dealer_id)
+        products = products.where(InvoiceLine.dealer_id == dealer_id)
         targets = targets.where(Target.dealer_id == dealer_id)
         overdue = overdue.where(Payment.dealer_id == dealer_id)
 
     sales: dict[str, dict[str, SalesWindow]] = defaultdict(lambda: defaultdict(SalesWindow))
     last_orders: dict[str, str] = {}
     iso_periods = [(name, start.isoformat(), end.isoformat()) for name, (start, end) in periods.items()]
-    for dealer, day, invoice, category, sku, amount in session.execute(invoices).yield_per(5000):
+    for dealer, day, invoice, amount in session.execute(orders).yield_per(5000):
         last_orders[dealer] = max(day, last_orders.get(dealer, day))
         for name, start, end in iso_periods:
             if start <= day <= end:
-                sales[dealer][name].add(invoice, category, sku, amount)
+                sales[dealer][name].add_order(invoice, amount)
+    for dealer, category, sku, recent_amount, seasonal_amount in session.execute(products):
+        sales[dealer]["recent"].add_product(category, sku, recent_amount)
+        sales[dealer]["recent_seasonal"].add_product(category, sku, seasonal_amount)
 
     dealer_targets: dict[str, dict[str, float]] = defaultdict(dict)
     for dealer, month, amount in session.execute(targets):
