@@ -3,8 +3,7 @@
     python -m app.db.seed            # seed only if the database is empty
     python -m app.db.seed --reset    # drop everything and re-seed
 
-The backend also calls `ensure_seeded()` on start-up, so a fresh deployment (e.g. a Hugging
-Face Space that restarted) always has data.
+The backend also calls `ensure_seeded()` on start-up to initialize a fresh database.
 """
 from __future__ import annotations
 
@@ -14,11 +13,12 @@ import logging
 import sys
 import time
 
-from sqlalchemy import Engine, func, inspect, select
+from psycopg import sql
+from sqlalchemy import Connection, select, text
 
 from ..config import REPO_ROOT, get_settings
 from .models import LOAD_ORDER, Base, Dealer
-from .session import get_engine, session_scope
+from .session import get_engine
 
 log = logging.getLogger("salesrevive.seed")
 DATA_DIR = REPO_ROOT / "data"
@@ -31,11 +31,16 @@ def _generator():
     return importlib.import_module("generate")
 
 
-def is_seeded(engine: Engine) -> bool:
-    if not inspect(engine).has_table("dealers"):
-        return False
-    with session_scope() as s:
-        return (s.scalar(select(func.count()).select_from(Dealer)) or 0) > 0
+def _copy_to_postgres(conn: Connection, table_name: str, frame) -> None:
+    """Stream seed rows through COPY instead of many remote INSERT round trips."""
+    statement = sql.SQL("COPY {} ({}) FROM STDIN").format(
+        sql.Identifier(table_name),
+        sql.SQL(", ").join(map(sql.Identifier, frame.columns)),
+    )
+    rows = frame.astype(object).where(frame.notna(), None)
+    with conn.connection.driver_connection.cursor() as cursor, cursor.copy(statement) as copy:
+        for row in rows.itertuples(index=False, name=None):
+            copy.write_row(row)
 
 
 def seed(reset: bool = False, seed_value: int | None = None, tables: dict | None = None) -> dict[str, int]:
@@ -43,21 +48,26 @@ def seed(reset: bool = False, seed_value: int | None = None, tables: dict | None
 
     `tables` lets tests pass already-generated data instead of generating again.
     """
-    engine = get_engine()
-    if reset:
-        Base.metadata.drop_all(engine)
-    Base.metadata.create_all(engine)
-    if not reset and is_seeded(engine):
-        log.info("Database already seeded; nothing to do (use --reset to rebuild).")
-        return {}
     t0 = time.time()
     seed_value = get_settings().data_seed if seed_value is None else seed_value
-    tables = tables if tables is not None else _generator().generate(seed_value)
     counts = {}
-    with engine.begin() as conn:
+    with get_engine().begin() as conn:
+        postgres = conn.dialect.name == "postgresql"
+        if postgres:
+            # Serialize the first cold starts across instances. The lock releases on commit or rollback.
+            conn.execute(text("SELECT pg_advisory_xact_lock(761463255)"))
+        if reset:
+            Base.metadata.drop_all(conn)
+        Base.metadata.create_all(conn)
+        if conn.scalar(select(Dealer.dealer_id).limit(1)) is not None:
+            return {}
+        tables = tables if tables is not None else _generator().generate(seed_value)
         for src, dst in LOAD_ORDER:
             df = tables[src]
-            df.to_sql(dst, conn, if_exists="append", index=False, chunksize=10_000)
+            if postgres and conn.dialect.driver == "psycopg":
+                _copy_to_postgres(conn, dst, df)
+            else:
+                df.to_sql(dst, conn, if_exists="append", index=False, chunksize=10_000)
             counts[dst] = len(df)
     log.info("Seeded %d tables in %.1fs (seed=%d)", len(counts), time.time() - t0, seed_value)
     return counts
@@ -65,10 +75,7 @@ def seed(reset: bool = False, seed_value: int | None = None, tables: dict | None
 
 def ensure_seeded() -> None:
     """Seed on first start; a no-op afterwards."""
-    engine = get_engine()
-    Base.metadata.create_all(engine)
-    if not is_seeded(engine):
-        seed()
+    seed()
 
 
 def main() -> None:
