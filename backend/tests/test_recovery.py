@@ -29,18 +29,41 @@ def open_case(client, dealer):
     return response.json()
 
 
-def test_real_decline_is_ranked_by_revenue(client):
+def test_real_decline_is_ranked_by_priority(client):
     response = client.get(f"{BASE}/detections")
     assert response.status_code == 200, response.text
     results = response.json()
-    losses = [result["revenue_shortfall"] for result in results if result["revenue_shortfall"] is not None]
-    assert losses == sorted(losses, reverse=True)
+    assert results and all(r["flagged"] for r in results)
+    scores = [r["priority"]["score"] for r in results if r["priority"]]
+    assert scores == sorted(scores, reverse=True)
+    for r in results:
+        p = r["priority"]
+        if p:  # the score is exactly the two shown factors multiplied
+            assert p["score"] == pytest.approx(p["revenue_at_risk"] * p["recovery_likelihood"], rel=1e-3)
+            assert 0 < p["recovery_likelihood"] <= 0.95
+        assert r["band"] is not None and r["confidence"] in {"high", "medium"}
     item = next(result for result in results if result["dealer_id"] == "D0027")
     assert item["revenue_shortfall"] == pytest.approx(4_804_514)
     assert item["recent"]["seasonal_change_pct"] == pytest.approx(-63.7097)
     assert item["evidence"]["last_order"] == "2026-08-01"
     assert item["high_value_inactive"] and item["hypothesis"] == "inactive"
+    assert item["band"] == "high_value_inactive" and item["confidence"] == "high"
     assert item["recent"]["actual"]["orders"] < item["recent"]["seasonal"]["orders"]
+
+
+def test_noise_level_and_watchlist(client):
+    everyone = client.get(f"{BASE}/detections", params={"include_unflagged": True}).json()
+    noise = everyone[0]["noise_pct"]
+    assert 10 < noise < 30  # healthy dealers swing by ~±19% year on year
+    watch = [r for r in everyone if r["watchlist"]]
+    assert watch and all(not r["flagged"] and r["confidence"] == "low" for r in watch)
+    # A watchlist decline is material but neither stands out from noise nor has two signals.
+    for r in watch:
+        assert -r["recent"]["seasonal_change_pct"] >= 10
+        assert -r["recent"]["seasonal_change_pct"] < 1.5 * noise and len(r["signals"]) < 2
+    # Single-dealer lookups use the same population noise level.
+    one = client.get(f"{BASE}/detections", params={"dealer_id": watch[0]["dealer_id"]}).json()[0]
+    assert one["noise_pct"] == noise and one["watchlist"]
 
 
 def test_seasonal_dip_does_not_open_a_case(client):

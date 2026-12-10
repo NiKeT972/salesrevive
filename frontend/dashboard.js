@@ -93,7 +93,7 @@ function renderOverview() {
     metric("Drafts awaiting review", reviews, "Across open cases", "review") +
     '</div><section class="panel"><div class="panel-head"><div><h2>Monthly invoice sales</h2>' +
     '<p>Up to 12 completed months through the analysis date</p></div></div>' + chart() + '</section>' +
-    '<section class="panel"><div class="panel-head"><div><h2>Dealers at risk</h2><p>Ranked by the sales gap against the same dates last year.</p></div>' +
+    '<section class="panel"><div class="panel-head"><div><h2>Dealers at risk</h2><p>Ranked by priority: annualised revenue at risk × recovery likelihood. Weaker declines stay on the field officer\'s watchlist.</p></div>' +
     '<form id="dealer-lookup" class="controls"><label>Find a dealer<input name="query" id="dealer-query" type="search" placeholder="Name or ID, e.g. D0171" maxlength="90"></label><button>Inspect ID</button></form>' +
     '</div><div id="dealer-results"></div></section>';
   renderDealerRows();
@@ -104,11 +104,15 @@ function renderDealerRows(query = "") {
     (item.dealer_id + " " + item.dealer_name).toLowerCase().includes(query.trim().toLowerCase()));
   const shown = filtered.slice(0, state.dealerLimit);
   byId("dealer-results").innerHTML = filtered.length ?
-    table(["Dealer", "Seasonal change", "Revenue shortfall", "Likely cause"], shown.map((item) =>
+    table(["Dealer", "Seasonal change", "Revenue shortfall", "Priority", "Confidence", "Likely cause"], shown.map((item) =>
       '<tr><td><button type="button" class="row-link" data-dealer="' + escape(item.dealer_id) + '">' +
       escape(item.dealer_name) + '</button><span class="cell-detail">' + escape(item.dealer_id) + ' · ' + escape(item.tier) +
       '</span></td><td>' + percentage(item.recent.seasonal_change_pct) + '</td><td class="loss">' +
-      money(item.revenue_shortfall) + '</td><td>' + pill(item.hypothesis) + "</td></tr>")) +
+      money(item.revenue_shortfall) + '</td><td title="' +
+      escape(item.priority ? money(item.priority.revenue_at_risk) + " at risk per year × " +
+        Math.round(item.priority.recovery_likelihood * 100) + "% likely to recover" : "") + '">' +
+      (item.priority ? money(item.priority.score) : "–") + '</td><td>' + escape(item.confidence ?? "–") +
+      '</td><td>' + pill(item.hypothesis) + "</td></tr>")) +
     '<div class="table-footer"><span aria-live="polite">Showing ' + shown.length + ' of ' + filtered.length +
     ' dealers</span>' + (shown.length < filtered.length ? '<button type="button" id="more-dealers">Show more dealers</button>' : '') +
     '</div>' :

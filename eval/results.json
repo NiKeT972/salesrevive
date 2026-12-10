@@ -1,0 +1,314 @@
+[
+  {
+    "seed": 42,
+    "as_of": "2026-09-30",
+    "dealers": 300,
+    "real_problems": 64,
+    "noise_pct": 22.73,
+    "runtime_s": 0.47,
+    "agent": {
+      "flagged": 58,
+      "precision": 0.9310344827586207,
+      "recall": 0.84375,
+      "seasonal_flagged": 0,
+      "healthy_flagged": 4
+    },
+    "baseline_yoy_10pct": {
+      "flagged": 100,
+      "precision": 0.62,
+      "recall": 0.96875,
+      "seasonal_flagged": 1,
+      "healthy_flagged": 37
+    },
+    "baseline_vs_last_quarter": {
+      "flagged": 248,
+      "precision": 0.2540322580645161,
+      "recall": 0.984375,
+      "seasonal_flagged": 14,
+      "healthy_flagged": 171
+    },
+    "watchlist": 42,
+    "watchlist_real": 8,
+    "root_cause_accuracy": 0.8518518518518519,
+    "root_cause_by_cause": {
+      "competitor_switch": {
+        "correct": 7,
+        "total": 10
+      },
+      "credit_issue": {
+        "correct": 11,
+        "total": 11
+      },
+      "inactive": {
+        "correct": 14,
+        "total": 14
+      },
+      "lost_key_product": {
+        "correct": 9,
+        "total": 10
+      },
+      "slow_decline": {
+        "correct": 5,
+        "total": 9
+      }
+    },
+    "recall_by_cause": {
+      "competitor_switch": 0.7142857142857143,
+      "credit_issue": 1.0,
+      "inactive": 1.0,
+      "lost_key_product": 0.9090909090909091,
+      "slow_decline": 0.6428571428571429
+    },
+    "top20_real_share": 0.95,
+    "confusion": [
+      [
+        "inactive -> inactive",
+        14
+      ],
+      [
+        "credit_issue -> payment_delay",
+        11
+      ],
+      [
+        "lost_key_product -> lost_key_product",
+        9
+      ],
+      [
+        "competitor_switch -> category_decline",
+        7
+      ],
+      [
+        "slow_decline -> broad_decline",
+        5
+      ],
+      [
+        "slow_decline -> category_decline",
+        3
+      ],
+      [
+        "competitor_switch -> lost_key_product",
+        2
+      ],
+      [
+        "slow_decline -> lost_key_product",
+        1
+      ],
+      [
+        "competitor_switch -> inactive",
+        1
+      ],
+      [
+        "lost_key_product -> category_decline",
+        1
+      ]
+    ]
+  },
+  {
+    "seed": 7,
+    "as_of": "2026-09-30",
+    "dealers": 300,
+    "real_problems": 64,
+    "noise_pct": 24.41,
+    "runtime_s": 0.34,
+    "agent": {
+      "flagged": 53,
+      "precision": 0.9622641509433962,
+      "recall": 0.796875,
+      "seasonal_flagged": 1,
+      "healthy_flagged": 1
+    },
+    "baseline_yoy_10pct": {
+      "flagged": 102,
+      "precision": 0.5882352941176471,
+      "recall": 0.9375,
+      "seasonal_flagged": 4,
+      "healthy_flagged": 38
+    },
+    "baseline_vs_last_quarter": {
+      "flagged": 251,
+      "precision": 0.250996015936255,
+      "recall": 0.984375,
+      "seasonal_flagged": 14,
+      "healthy_flagged": 174
+    },
+    "watchlist": 50,
+    "watchlist_real": 10,
+    "root_cause_accuracy": 0.8627450980392157,
+    "root_cause_by_cause": {
+      "competitor_switch": {
+        "correct": 8,
+        "total": 10
+      },
+      "credit_issue": {
+        "correct": 11,
+        "total": 11
+      },
+      "inactive": {
+        "correct": 14,
+        "total": 14
+      },
+      "lost_key_product": {
+        "correct": 7,
+        "total": 10
+      },
+      "slow_decline": {
+        "correct": 4,
+        "total": 6
+      }
+    },
+    "recall_by_cause": {
+      "competitor_switch": 0.7142857142857143,
+      "credit_issue": 1.0,
+      "inactive": 1.0,
+      "lost_key_product": 0.9090909090909091,
+      "slow_decline": 0.42857142857142855
+    },
+    "top20_real_share": 1.0,
+    "confusion": [
+      [
+        "inactive -> inactive",
+        14
+      ],
+      [
+        "credit_issue -> payment_delay",
+        11
+      ],
+      [
+        "competitor_switch -> category_decline",
+        8
+      ],
+      [
+        "lost_key_product -> lost_key_product",
+        7
+      ],
+      [
+        "slow_decline -> broad_decline",
+        4
+      ],
+      [
+        "lost_key_product -> category_decline",
+        3
+      ],
+      [
+        "competitor_switch -> lost_key_product",
+        2
+      ],
+      [
+        "slow_decline -> category_decline",
+        1
+      ],
+      [
+        "slow_decline -> lost_key_product",
+        1
+      ]
+    ]
+  },
+  {
+    "seed": 123,
+    "as_of": "2026-09-30",
+    "dealers": 300,
+    "real_problems": 64,
+    "noise_pct": 24.15,
+    "runtime_s": 0.27,
+    "agent": {
+      "flagged": 54,
+      "precision": 0.8888888888888888,
+      "recall": 0.75,
+      "seasonal_flagged": 0,
+      "healthy_flagged": 6
+    },
+    "baseline_yoy_10pct": {
+      "flagged": 113,
+      "precision": 0.5132743362831859,
+      "recall": 0.90625,
+      "seasonal_flagged": 4,
+      "healthy_flagged": 51
+    },
+    "baseline_vs_last_quarter": {
+      "flagged": 254,
+      "precision": 0.25196850393700787,
+      "recall": 1.0,
+      "seasonal_flagged": 14,
+      "healthy_flagged": 176
+    },
+    "watchlist": 59,
+    "watchlist_real": 10,
+    "root_cause_accuracy": 0.8125,
+    "root_cause_by_cause": {
+      "competitor_switch": {
+        "correct": 5,
+        "total": 8
+      },
+      "credit_issue": {
+        "correct": 11,
+        "total": 11
+      },
+      "inactive": {
+        "correct": 14,
+        "total": 14
+      },
+      "lost_key_product": {
+        "correct": 6,
+        "total": 9
+      },
+      "slow_decline": {
+        "correct": 3,
+        "total": 6
+      }
+    },
+    "recall_by_cause": {
+      "competitor_switch": 0.5714285714285714,
+      "credit_issue": 1.0,
+      "inactive": 1.0,
+      "lost_key_product": 0.8181818181818182,
+      "slow_decline": 0.42857142857142855
+    },
+    "top20_real_share": 0.95,
+    "confusion": [
+      [
+        "inactive -> inactive",
+        14
+      ],
+      [
+        "credit_issue -> payment_delay",
+        11
+      ],
+      [
+        "lost_key_product -> lost_key_product",
+        6
+      ],
+      [
+        "competitor_switch -> category_decline",
+        5
+      ],
+      [
+        "slow_decline -> broad_decline",
+        3
+      ],
+      [
+        "lost_key_product -> category_decline",
+        3
+      ],
+      [
+        "competitor_switch -> lost_key_product",
+        2
+      ],
+      [
+        "slow_decline -> lost_key_product",
+        1
+      ],
+      [
+        "slow_decline -> inactive",
+        1
+      ],
+      [
+        "competitor_switch -> inactive",
+        1
+      ],
+      [
+        "slow_decline -> category_decline",
+        1
+      ]
+    ]
+  }
+]

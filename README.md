@@ -21,7 +21,8 @@ outreach draft, then use **Cases** and **Simulated outbox** to track follow-up a
 To try the same workflow directly, open the [interactive API docs](http://localhost:8000/docs),
 expand **dealer recovery**, and use **Try it out**. The default snapshot is September 30, 2026 (seed 42).
 
-1. Run `GET /api/recovery/detections` to see flagged dealers ranked by seasonal revenue shortfall.
+1. Run `GET /api/recovery/detections` to see flagged dealers ranked by priority (annualised revenue at risk ×
+   recovery likelihood, with each factor shown). Add `include_watchlist=true` for weaker declines.
    `D0027` is down 63.7% against its matched window, a shortfall of ₹4,804,514. Use the `dealer_id`
    filter for `D0171` to see why the monsoon dip does not qualify for a recovery case.
 2. Post `{"dealer_id":"D0247"}` to `/api/recovery/cases`. Copy the case ID and `review.revision`.

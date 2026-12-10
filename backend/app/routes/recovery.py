@@ -59,13 +59,19 @@ def require_case(session: Session, case_id: str) -> RecoveryCase:
 
 @router.get("/detections")
 def detections(as_of: date | None = None, dealer_id: str | None = None,
-               include_unflagged: bool = False) -> list[Detection]:
-    """Preview revenue-ranked detections. A dealer filter always returns its comparison."""
+               include_unflagged: bool = False, include_watchlist: bool = False) -> list[Detection]:
+    """Flagged dealers ranked by priority (revenue at risk x recovery likelihood).
+
+    include_watchlist adds weaker, uncorroborated declines; include_unflagged returns every dealer.
+    A dealer filter always returns that dealer's comparison.
+    """
     with recovery_session() as session:
         items = detect(session, analysis_date(as_of), dealer_id)
         if dealer_id is not None and not items:
             raise RecoveryNotFound("Dealer not found.")
-        return items if include_unflagged or dealer_id is not None else [item for item in items if item.flagged]
+        if include_unflagged or dealer_id is not None:
+            return items
+        return [item for item in items if item.flagged or (include_watchlist and item.watchlist)]
 
 
 @router.get("/cases")

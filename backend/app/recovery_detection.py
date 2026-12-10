@@ -17,6 +17,21 @@ from .db.seed import _generator
 
 DAY = timedelta(days=1)
 WINDOW = 90 * DAY
+HALF_WINDOW = 45 * DAY
+
+# Detection thresholds. A decline must clear MIN_DECLINE_PCT *and* either stand out from normal
+# dealer-to-dealer noise (NOISE_MULTIPLE x the robust spread of all dealers' year-on-year change)
+# or be backed by MIN_SIGNALS independent pieces of evidence. Weaker declines go on a watchlist.
+MIN_DECLINE_PCT = 10.0
+NOISE_MULTIPLE = 1.5
+MIN_SIGNALS = 2
+INACTIVE_DAYS = 30
+HIGH_VALUE_TIERS = {"Gold", "Platinum"}
+
+# Recovery likelihood: business-judgement starting weights (editable, not learned from hidden data).
+CAUSE_LIKELIHOOD = {"inactive": 0.30, "payment_delay": 0.45, "lost_key_product": 0.55,
+                    "category_decline": 0.50, "broad_decline": 0.55, "undetermined": 0.45, "seasonal_dip": 0.90}
+TIER_RELATIONSHIP = {"Platinum": 1.10, "Gold": 1.00, "Silver": 0.95}
 
 
 def data_bounds() -> tuple[date, date]:
@@ -69,6 +84,16 @@ class Evidence(BaseModel):
 
 Cause = Literal["inactive", "payment_delay", "lost_key_product", "category_decline",
                 "broad_decline", "seasonal_dip", "undetermined"]
+Band = Literal["decline_10_20", "decline_20_30", "decline_30_plus", "high_value_inactive"]
+Signal = Literal["recent_half_down", "orders_down", "category_collapse", "key_sku_lost", "overdue_payment"]
+
+
+class Priority(BaseModel):
+    """score = revenue_at_risk x recovery_likelihood, i.e. expected recoverable revenue per year."""
+    score: float
+    revenue_at_risk: float
+    recovery_likelihood: float
+    components: dict[str, float]
 
 
 class Detection(BaseModel):
@@ -88,6 +113,12 @@ class Detection(BaseModel):
     hypothesis: Cause
     explanation: str
     evidence: Evidence
+    watchlist: bool = False
+    band: Band | None = None
+    confidence: Literal["high", "medium", "low"] | None = None
+    signals: list[Signal] = []
+    noise_pct: float | None = None
+    priority: Priority | None = None
 
 
 @dataclass
@@ -141,14 +172,15 @@ def explain(flagged: bool, previous_pct: float | None, recent: Comparison,
         if previous_pct is not None and previous_pct <= -10 and recent.seasonal_change_pct is not None:
             return "seasonal_dip", "Sales fell from the preceding period and are within or above the seasonal baseline."
         return "undetermined", "The available comparisons do not establish a material decline."
-    if evidence.days_since_order is not None and evidence.days_since_order >= 30:
-        return "inactive", f"The last order was {evidence.days_since_order} days before the snapshot."
+    # An unpaid balance explains a stop in orders better than "inactive" (a credit hold).
     if evidence.overdue_balance > 0 and (recent.actual.orders or 0) < (recent.seasonal.orders or 0):
         return "payment_delay", f"Order frequency fell and ₹{evidence.overdue_balance:,.2f} was overdue at the snapshot."
+    if evidence.days_since_order is not None and evidence.days_since_order >= INACTIVE_DAYS:
+        return "inactive", f"The last order was {evidence.days_since_order} days before the snapshot."
     seasonal = recent.seasonal.revenue or 0
-    for sku in evidence.skus:
-        if sku.actual == 0 and sku.seasonal >= 0.15 * seasonal and sku.seasonal > 0:
-            return "lost_key_product", f"SKU {sku.key} had ₹{sku.seasonal:,.2f} in matched sales and no recent sales."
+    lost = lost_key_sku(evidence, seasonal)
+    if lost is not None:
+        return "lost_key_product", f"SKU {lost.key} had ₹{lost.seasonal:,.2f} in matched sales and ₹{lost.actual:,.2f} recently."
     for category in evidence.categories:
         loss = category.seasonal - category.actual
         if category.change_pct is not None and category.change_pct <= -30 and loss >= 0.6 * (
@@ -160,12 +192,80 @@ def explain(flagged: bool, previous_pct: float | None, recent: Comparison,
     return "undetermined", "The seasonal decline is measurable, but the available signals do not identify a likely cause."
 
 
+def lost_key_sku(evidence: Evidence, seasonal_total: float) -> ProductChange | None:
+    """A SKU worth >=10% of last year's matched sales that has (almost) stopped."""
+    for sku in evidence.skus:
+        if seasonal_total > 0 and sku.seasonal >= 0.10 * seasonal_total and sku.actual <= 0.05 * sku.seasonal:
+            return sku
+    return None
+
+
+def robust_spread(values: list[float]) -> float | None:
+    """Robust standard deviation (1.4826 x median absolute deviation), in percentage points.
+
+    Estimated across all dealers at run time, so it adapts to how noisy ordering is without
+    looking at any labels. Problem dealers barely move it because the median ignores tails.
+    """
+    if len(values) < 20:
+        return None
+    mid = median(values)
+    return round(1.4826 * median(abs(v - mid) for v in values), 2)
+
+
+def collect_signals(recent: Comparison, half_pct: float | None, evidence: Evidence) -> list[Signal]:
+    """Independent pieces of evidence that a decline is real, not noise."""
+    signals: list[Signal] = []
+    if half_pct is not None and half_pct <= -20:
+        signals.append("recent_half_down")
+    if recent.actual.orders is not None and recent.seasonal.orders:
+        if recent.actual.orders / recent.seasonal.orders - 1 <= -0.30:
+            signals.append("orders_down")
+    seasonal = recent.seasonal.revenue or 0
+    if seasonal > 0 and evidence.categories:
+        if max(c.seasonal - c.actual for c in evidence.categories) >= 0.25 * seasonal:
+            signals.append("category_collapse")
+    if lost_key_sku(evidence, seasonal) is not None:
+        signals.append("key_sku_lost")
+    if evidence.overdue_balance > 0:
+        signals.append("overdue_payment")
+    return signals
+
+
+def decline_band(decline_pct: float, high_value_inactive: bool) -> Band | None:
+    if high_value_inactive:
+        return "high_value_inactive"
+    if decline_pct > 30:
+        return "decline_30_plus"
+    if decline_pct >= 20:
+        return "decline_20_30"
+    if decline_pct >= MIN_DECLINE_PCT:
+        return "decline_10_20"
+    return None
+
+
+def priority_for(item: Detection) -> Priority | None:
+    """Explainable ranking: annualised shortfall x recovery likelihood, with every factor shown."""
+    if item.revenue_shortfall is None:
+        return None
+    at_risk = round(item.revenue_shortfall * 365 / 90, 2)
+    base = CAUSE_LIKELIHOOD[item.hypothesis]
+    idle = item.evidence.days_since_order or 0
+    recency = max(0.4, 1 - max(0, idle - INACTIVE_DAYS) / 150)   # long silences are harder to win back
+    depth = 0.8 if -(item.recent.seasonal_change_pct or 0) > 60 else 1.0  # near-total losses are harder
+    relationship = TIER_RELATIONSHIP.get(item.tier, 1.0)
+    likelihood = round(min(0.95, base * recency * depth * relationship), 3)
+    return Priority(score=round(at_risk * likelihood, 2), revenue_at_risk=at_risk, recovery_likelihood=likelihood,
+                    components={"cause_base": base, "recency": round(recency, 3), "depth": depth,
+                                "relationship": relationship})
+
+
 def detect(session: Session, as_of: date, dealer_id: str | None = None) -> list[Detection]:
     data_start, _ = data_bounds()
     recent_start = as_of - WINDOW + DAY
     previous_start = recent_start - WINDOW
     starts = {
         "recent": recent_start,
+        "half": as_of - HALF_WINDOW + DAY,
         "mtd": as_of.replace(day=1),
         "qtd": as_of.replace(month=1 + 3 * ((as_of.month - 1) // 3), day=1),
         "ytd": as_of.replace(month=1, day=1),
@@ -217,7 +317,7 @@ def detect(session: Session, as_of: date, dealer_id: str | None = None) -> list[
     for dealer, due, amount in session.execute(overdue):
         balances[dealer].append((due, amount))
 
-    results = []
+    pending: list[tuple[Detection, bool]] = []
     for dealer in session.scalars(dealers):
         key = dealer.dealer_id
         dealer_sales = sales[key]
@@ -244,8 +344,7 @@ def detect(session: Session, as_of: date, dealer_id: str | None = None) -> list[
         last = date.fromisoformat(last_orders[key]) if key in last_orders else None
         days_idle = (as_of - last).days if last else None
         established = max(recent.seasonal.orders or 0, previous.orders or 0) >= 3
-        inactive = dealer.tier in {"Gold", "Platinum"} and established and days_idle is not None and days_idle >= 30
-        flagged = inactive or (recent.seasonal_change_pct is not None and recent.seasonal_change_pct <= -10)
+        inactive = established and days_idle is not None and days_idle >= INACTIVE_DAYS
         actual_sales, seasonal_sales = dealer_sales["recent"], dealer_sales["recent_seasonal"]
         matched = seasonal_sales.orders if recent.seasonal.orders else {}
         due = balances[key]
@@ -259,14 +358,52 @@ def detect(session: Session, as_of: date, dealer_id: str | None = None) -> list[
             if recent.seasonal.revenue is not None else [],
             seasonal_median_order=round(median(matched.values()), 2) if matched else None,
         )
-        cause, explanation = explain(flagged, previous_pct, recent, evidence)
         comparable = recent.actual.revenue is not None and recent.seasonal.revenue is not None
-        results.append(Detection(
-            dealer_id=key, dealer_name=dealer.name, tier=dealer.tier, as_of=as_of, flagged=flagged,
-            high_value_inactive=inactive, recent=recent, previous=previous, previous_change_pct=previous_pct,
+        item = Detection(
+            dealer_id=key, dealer_name=dealer.name, tier=dealer.tier, as_of=as_of, flagged=False,
+            high_value_inactive=inactive and dealer.tier in HIGH_VALUE_TIERS, recent=recent, previous=previous,
+            previous_change_pct=previous_pct,
             mtd=comparisons["mtd"], qtd=comparisons["qtd"], ytd=comparisons["ytd"],
             revenue_shortfall=round(max(0, recent.seasonal.revenue - recent.actual.revenue), 2)
-            if comparable else None, hypothesis=cause, explanation=explanation, evidence=evidence,
-        ))
-    return sorted(results, key=lambda result: (not result.flagged, result.revenue_shortfall is None,
-                                              -(result.revenue_shortfall or 0), result.dealer_id))
+            if comparable else None, hypothesis="undetermined", explanation="", evidence=evidence,
+            signals=collect_signals(recent, comparisons["half"].seasonal_change_pct, evidence),
+        )
+        pending.append((item, inactive))
+
+    # Second pass: judge each decline against how noisy dealers are in general at this date.
+    spreads = [i.recent.seasonal_change_pct for i, _ in pending if i.recent.seasonal_change_pct is not None]
+    noise = robust_spread(spreads) if dealer_id is None else _population_noise(session, as_of)
+    results = []
+    for item, inactive in pending:
+        decline = -(item.recent.seasonal_change_pct or 0)
+        material = decline >= MIN_DECLINE_PCT
+        stands_out = noise is not None and decline >= NOISE_MULTIPLE * noise
+        item.flagged = inactive or (material and (stands_out or len(item.signals) >= MIN_SIGNALS))
+        item.watchlist = material and not item.flagged
+        item.noise_pct = noise
+        item.band = decline_band(decline, item.high_value_inactive) if (item.flagged or item.watchlist) else None
+        item.hypothesis, item.explanation = explain(item.flagged or item.watchlist, item.previous_change_pct,
+                                                    item.recent, item.evidence)
+        if item.flagged:
+            strong = inactive or (noise is not None and decline >= 2 * noise) or len(item.signals) >= 3
+            item.confidence = "high" if strong else "medium"
+        elif item.watchlist:
+            item.confidence = "low"
+        if item.flagged or item.watchlist:
+            item.priority = priority_for(item)
+        results.append(item)
+    return sorted(results, key=lambda r: (not r.flagged, not r.watchlist,
+                                          -(r.priority.score if r.priority else 0),
+                                          -(r.revenue_shortfall or 0), r.dealer_id))
+
+
+_NOISE_CACHE: dict[tuple[str, date], float | None] = {}
+
+
+def _population_noise(session: Session, as_of: date) -> float | None:
+    """Noise level for single-dealer lookups: computed once from all dealers, then cached."""
+    key = (str(session.get_bind().url), as_of)
+    if key not in _NOISE_CACHE:
+        everyone = detect(session, as_of)
+        _NOISE_CACHE[key] = everyone[0].noise_pct if everyone else None
+    return _NOISE_CACHE[key]
